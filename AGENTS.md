@@ -73,6 +73,13 @@ or Settings › Pages — then every push to `main` deploys.
   commitizen through `changelog_template.md.j2` (config key
   `[tool.commitizen] template = ...`; regenerate with `cz changelog`, use
   `--incremental` to preserve manually edited sections).
+- CHANGELOG version headings must read `## [vX.Y.Z] - date`, with the `v`
+  of the tag format: `cz bump` (incremental) looks for the latest tag there.
+  A heading without it (`[0.1.0]`) is not found, and the bump appends a
+  whole changelog regenerated from every commit below the existing one.
+  After a bump, read the CHANGELOG diff and rewrite the generated entries
+  for users (they are raw commit subjects), then amend the bump commit and
+  move the tag (`git tag -f vX.Y.Z`) before pushing either.
 - The project is experimental (README: not for production) and stays on 0.x:
   `major_version_zero = true`, so a `BREAKING CHANGE:` footer or `feat!:`
   bumps the minor version like a `feat`, `fix` the patch. Going to 1.0.0 is a
