@@ -14,3 +14,22 @@ updates:
     groups:
       github-actions:
         patterns: ["*"]
+
+  # Python dependencies. django-dbos is a library: uv.lock only pins what CI and
+  # contributors test with, users resolve from pyproject.toml. "widen" updates
+  # uv.lock alone when a release fits the constraints, and raises only the upper
+  # bound when it does not (dbos 4.0: ">=3.0,<4" -> ">=3.0,<5"), never the lower
+  # one; the lowest-versions CI job keeps those honest.
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: weekly
+    versioning-strategy: widen
+    cooldown:
+      default-days: 7
+    groups:
+      # Minor and patch releases in one weekly pull request. Majors match no
+      # group, so each gets its own pull request: those are the ones to weigh.
+      python-minor-and-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]

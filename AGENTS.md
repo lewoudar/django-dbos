@@ -96,6 +96,14 @@ or Settings › Pages — then every push to `main` deploys.
   fails a stale lockfile or a locked commit that no longer matches upstream.
   Dependabot updates actions and lockfile together (7-day cooldown, like
   `exclude-newer`); review its lockfile diffs.
+- Dependabot also updates the Python dependencies weekly (7-day cooldown) with
+  `versioning-strategy: widen`: in-range releases only touch `uv.lock`, a
+  release beyond an upper bound raises that bound in `pyproject.toml`, never
+  a lower bound (users resolve from `pyproject.toml`, not from our lock).
+  Minor and patch updates come grouped, each major in its own pull request.
+  The `lowest-versions` CI job runs the unit tests with the oldest allowed
+  version of every direct dependency on Python 3.12: raise a lower bound in
+  `pyproject.toml` when the code starts needing a newer release.
 - Run `uv run prek run --all-files` before committing (ruff, commitizen,
   deptry, zizmor).
 - The pytest plugin's runtime imports (pytest, testcontainers) are the

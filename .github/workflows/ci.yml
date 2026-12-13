@@ -41,6 +41,22 @@ jobs:
       - run: uv python install ${{ matrix.python-version }}
       - run: uv run --python ${{ matrix.python-version }} pytest -m "not integration"
 
+  lowest-versions:
+    # The lock (and Dependabot, which widens the upper bounds) tests the latest
+    # versions; this job keeps the lower bounds of pyproject.toml honest, with the
+    # oldest Python and the oldest allowed version of every direct dependency.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv lock --resolution lowest-direct
+      - run: uv run --python 3.12 pytest -m "not integration"
+
   coverage:
     # Whole suite against a real system database (PostgreSQL via
     # testcontainers on the runner's Docker): unit tests plus admin pages,
