@@ -97,10 +97,13 @@ or Settings › Pages — then every push to `main` deploys.
   Dependabot updates actions and lockfile together (7-day cooldown, like
   `exclude-newer`); review its lockfile diffs.
 - Dependabot also updates the Python dependencies weekly (7-day cooldown) with
-  `versioning-strategy: widen`: in-range releases only touch `uv.lock`, a
-  release beyond an upper bound raises that bound in `pyproject.toml`, never
-  a lower bound (users resolve from `pyproject.toml`, not from our lock).
-  Minor and patch updates come grouped, each major in its own pull request.
+  `versioning-strategy: increase-if-necessary` (`widen` is refused for uv):
+  in-range releases only touch `uv.lock`; a release beyond an upper bound
+  gets a pull request changing `pyproject.toml`, which may raise the lower
+  bound too. Users resolve from `pyproject.toml`, not from our lock, so put
+  the lower bound back in that pull request before merging (`>=3.0,<5`, not
+  `>=4.0,<5`) unless the code really needs the new version. Minor and patch
+  updates come grouped, each major in its own pull request.
   The `lowest-versions` CI job runs the unit tests with the oldest allowed
   version of every direct dependency on Python 3.12: raise a lower bound in
   `pyproject.toml` when the code starts needing a newer release.
