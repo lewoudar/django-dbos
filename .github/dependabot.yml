@@ -27,6 +27,12 @@ updates:
     schedule:
       interval: weekly
     versioning-strategy: increase-if-necessary
+    ignore:
+      # 2.0.4 requires SQLAlchemy<2.1, so updating it downgrades SQLAlchemy in the
+      # lock, while most users (without the cockroachdb extra) install 2.1: keep
+      # CI on 2.1 (the CockroachDB test passes with 2.0.3). Remove this rule when
+      # a release supports SQLAlchemy 2.1.
+      - dependency-name: sqlalchemy-cockroachdb
     cooldown:
       default-days: 7
     groups:
