@@ -31,7 +31,7 @@ def test_dbos_duration(milliseconds, expected):
         # Converted to the current time zone (UTC+9, the next day)...
         pytest.param(datetime(2026, 10, 26, 17, 48, 12, tzinfo=UTC), '2026-10-27 02:48:12', id='aware'),
         # ...while a naive one is taken as already local and shown as it is.
-        pytest.param(datetime(2026, 10, 26, 17, 48, 12), '2026-10-26 17:48:12', id='naive'),  # noqa: DTZ001
+        pytest.param(datetime(2026, 10, 26, 17, 48, 12), '2026-10-26 17:48:12', id='naive'),
     ],
 )
 def test_dbos_time(settings, value, expected):

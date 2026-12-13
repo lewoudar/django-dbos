@@ -58,7 +58,7 @@ class TestRoundTrip:
             (UUID('12345678-1234-5678-1234-567812345678'), '12345678-1234-5678-1234-567812345678'),
             (date(2026, 9, 30), '2026-09-30'),
             (time(12, 30), '12:30:00'),
-            (datetime(2026, 9, 30, 12), '2026-09-30T12:00:00'),  # noqa: DTZ001 - naive on purpose
+            (datetime(2026, 9, 30, 12), '2026-09-30T12:00:00'),  # naive on purpose
             (Color.RED, 'red'),
         ],
         ids=['decimal', 'uuid', 'date', 'time', 'naive-datetime', 'str-enum'],
