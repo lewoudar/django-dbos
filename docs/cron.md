@@ -84,6 +84,10 @@ characters, keeping the function name). Two tasks whose paths end with the
 same 50 characters therefore share a monitor, and a path made only of
 non-ASCII characters yields no usable slug: rename the task, or pass
 `sentry_monitor_config=None` to leave it unmonitored.
+Moving or renaming a cron task changes its slug, so its check-ins go to a
+new monitor while the old one, left without check-ins, reports them as
+missed: delete it in Sentry. Mind your plan's monitor quota too: Sentry
+creates a monitor over the quota disabled, and drops its check-ins.
 
 Check-ins are sent by the worker around each *scheduled* firing, and whether
 Sentry is active is looked up at that moment — initializing the SDK after
@@ -97,30 +101,60 @@ never closed and Sentry reports it as timed out once the monitor's
 workflow on a worker, which sends a new check-in for the resumed execution:
 expect a timeout alert followed by a successful (or failed) check-in.
 
-Options of `@cron`:
+The monitor configuration is built in three layers, each overriding the
+previous one key by key:
+
+1. **Derived from the crontab**: the schedule and its timezone. Sentry
+   crontabs have no seconds field: a single leading second (`30 0 3 * * *`)
+   is dropped, the check-in arriving within Sentry's check-in margin.
+   Sub-minute schedules (several firings per minute, such as
+   `*/10 * * * * *`) cannot be represented as Sentry monitors and are not
+   monitored, unless the task gives its own `schedule`.
+2. **Project defaults**: the `SENTRY_MONITOR_DEFAULTS` option.
+3. **The task's own settings**: the `sentry_monitor_config` of `@cron`.
+
+Without the last two, Sentry applies its own defaults to the rest: a
+check-in more than one minute late counts as missed, and a deployment that
+restarts the workers at the scheduled time is enough to trigger a false
+alert. Give every monitor some tolerance with `SENTRY_MONITOR_DEFAULTS`:
 
 ```python
-@cron("*/5 * * * *", sentry_monitor_config=None)  # disable monitoring for this task
-```
-
-```python
-@cron(
-    "0 0 * * *",
-    sentry_monitor_config={
-        "schedule": {"type": "crontab", "value": "0 0 * * *"},
-        "timezone": "Europe/Paris",
-        "checkin_margin": 2 * 60,  # minutes of tolerance (2 hours)
-        "max_runtime": 2 * 60,  # minutes: alert if it runs longer than 2 hours
+TASKS = {
+    'default': {
+        'BACKEND': 'django_dbos.backends.DBOSBackend',
+        'OPTIONS': {
+            'SENTRY_MONITOR_DEFAULTS': {
+                'checkin_margin': 5,  # minutes a check-in may be late
+                'failure_issue_threshold': 1,  # consecutive failed check-ins before an issue
+                'recovery_threshold': 1,  # consecutive good check-ins to resolve it
+            },
+        },
     },
-)
+}
 ```
 
-By default (no `sentry_monitor_config`), the monitor configuration is derived
-from the crontab. Sentry crontabs have no seconds field: a single leading
-second (`30 0 3 * * *`) is dropped, the check-in arriving within Sentry's
-check-in margin. Sub-minute schedules (several firings per minute, such as
-`*/10 * * * * *`) cannot be represented as Sentry monitors and are simply not
-monitored.
+Its keys are `checkin_margin`, `max_runtime` (both in minutes),
+`failure_issue_threshold` and `recovery_threshold`, all positive integers;
+`manage.py check` reports any other key or value (`django_dbos.E001`). Keep
+the margin shorter than the interval between two firings, or a missed
+check-in cannot be told apart from the next one.
+
+A task overrides only what differs, the rest coming from the crontab and the
+defaults:
+
+```python
+@cron('0 0 * * *', sentry_monitor_config={'checkin_margin': 2 * 60, 'max_runtime': 2 * 60})  # minutes
+@task
+def nightly_export(): ...
+
+
+@cron('*/5 * * * *', sentry_monitor_config=None)  # not monitored
+@task
+def poll(): ...
+```
+
+Since the configuration is sent with every check-in, the code stays the
+source of truth: a value changed in the Sentry UI may be overwritten.
 
 To manage the monitor yourself in the Sentry UI, pass
 `sentry_monitor_config={}`: check-ins are then sent without any

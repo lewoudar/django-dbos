@@ -20,8 +20,9 @@ import string
 from collections.abc import Iterator
 from typing import Any
 
+from .exceptions import ImproperlyConfiguredDbos
 from .logging import logger
-from .settings import resolve_cron_timezone
+from .settings import resolve_cron_timezone, resolve_sentry_monitor_defaults
 from .tasks import DBOSTask
 
 # Sentry monitor config: {"schedule": {"type": ..., "value": ...}, "timezone": ...}
@@ -106,31 +107,53 @@ def resolve_monitor_config(
 ) -> SentryMonitorConfig | None:
     """The monitor configuration to use for a cron task, or None to not monitor it.
 
+    Built in three layers, each overriding the previous one key by key: the
+    config derived from ``crontab`` (schedule and timezone), then
+    ``OPTIONS["SENTRY_MONITOR_DEFAULTS"]``, then the task's own
+    ``sentry_monitor_config``.
+
     Args:
         task: The cron task, named in the debug log of an unmonitored crontab.
-        crontab: The task's crontab, from which the default config is derived.
+        crontab: The task's crontab, from which the schedule is derived.
         sentry_monitor_config: The ``sentry_monitor_config`` given to
-            ``@cron``. Left unset, the config is derived from ``crontab``;
-            ``None`` disables monitoring; any dict is used as is (``{}``
-            sends check-ins without configuration, for a monitor managed in
-            the Sentry UI).
+            ``@cron``: a dict of settings overriding the derived ones and the
+            defaults (``{"checkin_margin": 60}`` is enough); ``None``
+            disables monitoring; ``{}`` sends check-ins without any
+            configuration, for a monitor managed in the Sentry UI.
 
     Returns:
-        The monitor config, or ``None`` when the caller explicitly passed
-        ``sentry_monitor_config=None`` or when the schedule has no monitor
-        representation (sub-minute crontabs).
+        The monitor config, or ``None`` when the caller passed
+        ``sentry_monitor_config=None`` or when there is no schedule to send:
+        a sub-minute crontab has no monitor representation, unless the task's
+        config gives its own ``schedule``.
     """
-    if sentry_monitor_config is not UNSET:
+    if sentry_monitor_config is None or sentry_monitor_config == {}:
         return sentry_monitor_config
+    task_config = {} if sentry_monitor_config is UNSET else sentry_monitor_config
 
-    monitor_config = crontab_to_monitor_config(crontab)
-    if monitor_config is None:
+    derived = crontab_to_monitor_config(crontab) or {}
+    monitor_config = {**derived, **_monitor_defaults(), **task_config}
+    if 'schedule' not in monitor_config:
         logger.debug(
             'crontab cannot be represented as a Sentry monitor, skipping',
             task_name=task.name,
             crontab=crontab,
         )
+        return None
     return monitor_config
+
+
+def _monitor_defaults() -> dict[str, int]:
+    """``OPTIONS["SENTRY_MONITOR_DEFAULTS"]``, empty when invalid."""
+    try:
+        return resolve_sentry_monitor_defaults()
+    except ImproperlyConfiguredDbos:
+        # @cron calls this while the task module is imported: raising would break that
+        # import, and with it every manage.py command, check included, so the error
+        # would never be reported clearly. The defaults are left out instead: the check
+        # django_dbos.E001 reports the option, and the worker refuses to start, so no
+        # check-in is ever sent with this incomplete config.
+        return {}
 
 
 @contextlib.contextmanager

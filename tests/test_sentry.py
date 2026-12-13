@@ -6,7 +6,7 @@ import pytest
 
 from django_dbos import sentry
 from django_dbos.sentry import crontab_to_monitor_config, monitor_slug
-from tests.helpers import MemoryTransport, make_dbos_task
+from tests.helpers import MemoryTransport, make_dbos_task, set_dbos_options
 
 
 class TestMonitorSlug:
@@ -62,6 +62,66 @@ class TestResolveMonitorConfig:
         config = sentry.resolve_monitor_config(make_dbos_task(), '*/5 * * * *')
         assert config == {'schedule': {'type': 'crontab', 'value': '*/5 * * * *'}, 'timezone': 'UTC'}
 
+    def test_derived_config_receives_the_defaults(self, settings):
+        settings.TIME_ZONE = 'UTC'
+        set_dbos_options(settings, {'SENTRY_MONITOR_DEFAULTS': {'checkin_margin': 5, 'recovery_threshold': 2}})
+        config = sentry.resolve_monitor_config(make_dbos_task(), '0 0 * * *')
+        assert config == {
+            'schedule': {'type': 'crontab', 'value': '0 0 * * *'},
+            'timezone': 'UTC',
+            'checkin_margin': 5,
+            'recovery_threshold': 2,
+        }
+
+    def test_invalid_defaults_are_left_out_without_raising(self, settings):
+        # The task module must still import: django_dbos.E001 reports the option.
+        settings.TIME_ZONE = 'UTC'
+        set_dbos_options(settings, {'SENTRY_MONITOR_DEFAULTS': {'checkin_margin': 0}})
+        config = sentry.resolve_monitor_config(make_dbos_task(), '0 0 * * *')
+        assert config == {'schedule': {'type': 'crontab', 'value': '0 0 * * *'}, 'timezone': 'UTC'}
+
+    def test_task_config_overrides_the_defaults_key_by_key(self, settings):
+        settings.TIME_ZONE = 'UTC'
+        set_dbos_options(settings, {'SENTRY_MONITOR_DEFAULTS': {'checkin_margin': 5, 'recovery_threshold': 2}})
+        config = sentry.resolve_monitor_config(
+            make_dbos_task(), '0 0 * * *', sentry_monitor_config={'checkin_margin': 60, 'max_runtime': 10}
+        )
+        assert config == {
+            'schedule': {'type': 'crontab', 'value': '0 0 * * *'},
+            'timezone': 'UTC',
+            'checkin_margin': 60,
+            'recovery_threshold': 2,
+            'max_runtime': 10,
+        }
+
+    def test_task_config_overrides_the_derived_schedule(self, settings):
+        settings.TIME_ZONE = 'UTC'
+        custom = {'schedule': {'type': 'interval', 'value': 1, 'unit': 'hour'}, 'timezone': 'Europe/Paris'}
+        config = sentry.resolve_monitor_config(make_dbos_task(), '0 * * * *', sentry_monitor_config=custom)
+        assert config == custom
+
+    def test_empty_config_does_not_receive_the_defaults(self, settings):
+        set_dbos_options(settings, {'SENTRY_MONITOR_DEFAULTS': {'checkin_margin': 5}})
+        empty = {}
+        assert sentry.resolve_monitor_config(make_dbos_task(), '0 0 * * *', sentry_monitor_config=empty) is empty
+
+    def test_unrepresentable_crontab_ignores_the_defaults(self, settings):
+        set_dbos_options(settings, {'SENTRY_MONITOR_DEFAULTS': {'checkin_margin': 5}})
+        assert sentry.resolve_monitor_config(make_dbos_task(), '*/30 * * * * *') is None
+
+    def test_unrepresentable_crontab_without_task_schedule_is_not_monitored(self):
+        config = sentry.resolve_monitor_config(
+            make_dbos_task(), '*/30 * * * * *', sentry_monitor_config={'checkin_margin': 5}
+        )
+        assert config is None
+
+    def test_unrepresentable_crontab_monitored_with_the_task_schedule(self):
+        schedule = {'type': 'interval', 'value': 1, 'unit': 'minute'}
+        config = sentry.resolve_monitor_config(
+            make_dbos_task(), '*/30 * * * * *', sentry_monitor_config={'schedule': schedule}
+        )
+        assert config == {'schedule': schedule}
+
     def test_explicit_none_disables_monitoring(self):
         assert sentry.resolve_monitor_config(make_dbos_task(), '*/5 * * * *', sentry_monitor_config=None) is None
 
@@ -72,10 +132,6 @@ class TestResolveMonitorConfig:
         # {} sends check-ins without configuration, for a monitor managed in the Sentry UI.
         empty = {}
         assert sentry.resolve_monitor_config(make_dbos_task(), '*/5 * * * *', sentry_monitor_config=empty) is empty
-
-    def test_explicit_config_is_used_as_is(self):
-        custom = {'schedule': {'type': 'interval', 'value': 1, 'unit': 'hour'}, 'timezone': 'Europe/Paris'}
-        assert sentry.resolve_monitor_config(make_dbos_task(), '0 * * * *', sentry_monitor_config=custom) is custom
 
 
 class TestMonitorCronExecution:

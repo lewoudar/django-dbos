@@ -261,6 +261,59 @@ class TestSchedulerPollingInterval:
         assert "['SCHEDULER_POLLING_INTERVAL_SEC'] must be a positive number" in errors[0].msg
 
 
+class TestSentryMonitorDefaults:
+    def test_unset_means_no_defaults(self, settings):
+        set_dbos_options(settings, {})
+        assert dbos_settings.resolve_sentry_monitor_defaults() == {}
+
+    def test_every_key_accepted(self, settings):
+        defaults = {'checkin_margin': 5, 'max_runtime': 30, 'failure_issue_threshold': 2, 'recovery_threshold': 1}
+        set_dbos_options(settings, {'SENTRY_MONITOR_DEFAULTS': defaults})
+        assert dbos_settings.resolve_sentry_monitor_defaults() == defaults
+
+    def test_not_a_mapping_raises(self, settings):
+        set_dbos_options(settings, {'SENTRY_MONITOR_DEFAULTS': [('checkin_margin', 5)]})
+        with pytest.raises(ImproperlyConfiguredDbos) as excinfo:
+            dbos_settings.resolve_sentry_monitor_defaults()
+        assert str(excinfo.value) == "TASKS['dbos']['OPTIONS']['SENTRY_MONITOR_DEFAULTS'] must be a mapping, got list."
+
+    @pytest.mark.parametrize('key', ['schedule', 'timezone', 'checkin_margn'])
+    def test_unknown_key_raises(self, settings, key):
+        set_dbos_options(settings, {'SENTRY_MONITOR_DEFAULTS': {key: 5}})
+        with pytest.raises(ImproperlyConfiguredDbos) as excinfo:
+            dbos_settings.resolve_sentry_monitor_defaults()
+        assert str(excinfo.value) == (
+            f"TASKS['dbos']['OPTIONS']['SENTRY_MONITOR_DEFAULTS']: unknown key(s) {key}. "
+            'Valid keys: checkin_margin, max_runtime, failure_issue_threshold, recovery_threshold.'
+        )
+
+    @pytest.mark.parametrize(
+        'value',
+        [
+            pytest.param('5', id='string'),
+            pytest.param(5.0, id='float'),
+            pytest.param(True, id='bool'),
+            pytest.param(0, id='zero'),
+            pytest.param(-1, id='negative'),
+        ],
+    )
+    def test_a_value_other_than_a_positive_integer_raises(self, settings, value):
+        set_dbos_options(settings, {'SENTRY_MONITOR_DEFAULTS': {'checkin_margin': value}})
+        with pytest.raises(ImproperlyConfiguredDbos) as excinfo:
+            dbos_settings.resolve_sentry_monitor_defaults()
+        assert str(excinfo.value) == (
+            "TASKS['dbos']['OPTIONS']['SENTRY_MONITOR_DEFAULTS']['checkin_margin'] must be a positive integer, "
+            f'got {value!r}.'
+        )
+
+    def test_an_invalid_value_is_reported_by_e001(self, settings, monkeypatch):
+        monkeypatch.delenv('DBOS_SYSTEM_DATABASE_URL', raising=False)
+        set_dbos_options(settings, {'SENTRY_MONITOR_DEFAULTS': {'checkin_margin': 0}})
+        errors = check_dbos_settings()
+        assert [error.id for error in errors] == ['django_dbos.E001']
+        assert "['SENTRY_MONITOR_DEFAULTS']['checkin_margin'] must be a positive integer" in errors[0].msg
+
+
 class TestQueues:
     def test_default_queue(self, settings):
         set_dbos_options(settings, {})

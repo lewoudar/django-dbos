@@ -159,6 +159,8 @@ name = "cz_conventional_commits"
 tag_format = "v$version"
 version_scheme = "pep440"
 version_provider = "uv"
+# Still experimental: a breaking change bumps the minor version, never to 1.0.0.
+major_version_zero = true
 update_changelog_on_bump = true
 changelog_file = "CHANGELOG.md"
 template = "changelog_template.md.j2"
