@@ -130,6 +130,7 @@ dev = [
     { name = "commitizen", specifier = ">=4.8" },
     { name = "deptry", specifier = ">=0.23" },
     { name = "django-extensions", specifier = ">=4.1" },
+    { name = "django-stubs", specifier = ">=6.1.2" },
     { name = "nox", specifier = ">=2025.5" },
     { name = "prek", specifier = ">=0.2" },
     { name = "pyrefly", specifier = ">=0.25" },
