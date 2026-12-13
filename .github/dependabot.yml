@@ -1,0 +1,16 @@
+version: 2
+updates:
+  # GitHub Actions, locked in .github/workflows/actions.lock: Dependabot updates the
+  # lockfile entry in the same pull request. Review those diffs: with tags in the
+  # workflows, Dependabot may propose a branch named like a version.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    # Same 7-day delay as uv's exclude-newer: a compromised release is usually
+    # caught and yanked within days.
+    cooldown:
+      default-days: 7
+    groups:
+      github-actions:
+        patterns: ["*"]
