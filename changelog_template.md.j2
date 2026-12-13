@@ -1,4 +1,4 @@
-{% set displayed = ["Added", "Changed", "Deprecated", "Removed", "Fixed", "Security"] %}
+{% set displayed = ["BREAKING CHANGE", "Added", "Changed", "Deprecated", "Removed", "Fixed", "Security"] %}
 {% for entry in tree %}
 
 ## [{{ entry.version }}]{% if entry.date %} - {{ entry.date }}{% endif %}
@@ -6,7 +6,7 @@
 {% for change_key, changes in entry.changes.items() %}
 
 {% if change_key in displayed %}
-### {{ change_key }}
+### {{ "Breaking changes" if change_key == "BREAKING CHANGE" else change_key }}
 
 {% for change in changes %}
 {% if change.scope %}

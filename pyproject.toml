@@ -1,6 +1,6 @@
 [project]
 name = "django-dbos"
-version = "0.1.0"
+version = "0.2.0"
 description = "DBOS-backed backend for Django's tasks framework: durable background tasks, cron scheduling and optional Sentry monitoring."
 readme = "README.md"
 license = "MIT"
@@ -165,7 +165,7 @@ update_changelog_on_bump = true
 changelog_file = "CHANGELOG.md"
 template = "changelog_template.md.j2"
 change_type_map = { feat = "Added", fix = "Fixed", refactor = "Changed", perf = "Changed", docs = "Changed" }
-change_type_order = ["Added", "Changed", "Deprecated", "Removed", "Fixed", "Security"]
+change_type_order = ["BREAKING CHANGE", "Added", "Changed", "Deprecated", "Removed", "Fixed", "Security"]
 
 [tool.deptry]
 known_first_party = ["django_dbos"]
