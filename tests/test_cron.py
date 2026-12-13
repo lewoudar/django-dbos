@@ -87,13 +87,65 @@ class TestCronDecorator:
         assert durable_context_task.module_path in cron_module._registry
 
 
+class TestSentryMonitorSlug:
+    def test_derived_slug_by_default(self):
+        cron_module.cron('*/5 * * * *')(cron_task)
+        assert cron_module._registry[cron_task.module_path].monitor_slug == 'tests-tasks-cron_task'
+
+    def test_given_slug_is_registered(self):
+        cron_module.cron('*/5 * * * *', sentry_monitor_slug='purge_old_tasks')(cron_task)
+        assert cron_module._registry[cron_task.module_path].monitor_slug == 'purge_old_tasks'
+
+    def test_unmonitored_task_has_no_slug(self):
+        cron_module.cron('*/30 * * * * *')(cron_task)  # sub-minute: no monitor representation
+        assert cron_module._registry[cron_task.module_path].monitor_slug is None
+
+    def test_invalid_slug_raises_at_decoration(self):
+        with pytest.raises(ImproperlyConfiguredDbos, match='Invalid sentry_monitor_slug'):
+            cron_module.cron('*/5 * * * *', sentry_monitor_slug='Not Valid')(cron_task)
+
+    def test_slug_with_monitoring_disabled_raises(self):
+        with pytest.raises(
+            ImproperlyConfiguredDbos,
+            match=r'^sentry_monitor_slug has no effect with sentry_monitor_config=None \(the task is not monitored\)\.$',
+        ):
+            cron_module.cron('*/5 * * * *', sentry_monitor_config=None, sentry_monitor_slug='cleanup')
+
+    def test_slug_taken_by_another_task_raises(self):
+        cron_module.cron('*/5 * * * *', sentry_monitor_slug='cleanup')(cron_task)
+        with pytest.raises(ImproperlyConfiguredDbos) as excinfo:
+            cron_module.cron('0 * * * *', sentry_monitor_slug='cleanup')(durable_context_task)
+        assert str(excinfo.value) == (
+            f'Cron tasks {cron_task.module_path!r} and {durable_context_task.module_path!r} would check in with the '
+            "same Sentry monitor slug 'cleanup': give one of them another sentry_monitor_slug."
+        )
+
+    def test_derived_slug_taken_by_another_task_raises(self):
+        cron_module.cron('*/5 * * * *', sentry_monitor_slug='tests-tasks-cron_task')(durable_context_task)
+        with pytest.raises(ImproperlyConfiguredDbos, match="same Sentry monitor slug 'tests-tasks-cron_task'"):
+            cron_module.cron('*/5 * * * *')(cron_task)
+
+    def test_same_slug_free_once_unmonitored(self):
+        cron_module.cron('*/5 * * * *', sentry_monitor_config=None)(cron_task)
+        cron_module.cron('*/5 * * * *', sentry_monitor_slug='tests-tasks-cron_task')(durable_context_task)
+        assert cron_module._registry[durable_context_task.module_path].monitor_slug == 'tests-tasks-cron_task'
+
+    def test_reimported_task_is_not_a_slug_conflict(self):
+        # A module executed twice (importlib.reload, a shell's autoreload) decorates the
+        # same task again: its new registration replaces the old one, not a second task.
+        cron_module.cron('*/5 * * * *', sentry_monitor_slug='cleanup')(cron_task)
+        cron_module.cron('0 * * * *', sentry_monitor_slug='cleanup')(cron_task)
+        registration = cron_module._registry[cron_task.module_path]
+        assert (registration.crontab, registration.monitor_slug) == ('0 0 * * * *', 'cleanup')
+
+
 def test_register_cron_workflows_registers_every_cron_task(mocker):
     register = mocker.patch.object(cron_module, '_register_scheduled_workflow')
     cron_module.cron('*/5 * * * *', sentry_monitor_config=None)(cron_task)
 
     cron_module.register_cron_workflows()
 
-    register.assert_called_once_with(cron_task, None)
+    register.assert_called_once_with(cron_task, None, None)
 
 
 @pytest.mark.integration

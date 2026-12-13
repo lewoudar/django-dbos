@@ -70,6 +70,39 @@ def monitor_slug(task_path: str) -> str:
     return slug[-_MAX_SLUG_LENGTH:].lstrip('-')
 
 
+def resolve_monitor_slug(task: DBOSTask, slug: str | None = None) -> str:
+    """The Sentry monitor slug a cron task checks in with.
+
+    Args:
+        task: The cron task, whose module path gives the slug by default.
+        slug: The ``sentry_monitor_slug`` given to ``@cron``, or ``None`` to
+            derive it from the module path (see ``monitor_slug``).
+
+    Returns:
+        The slug.
+
+    Raises:
+        ImproperlyConfiguredDbos: The given slug does not follow Sentry's
+            rules (1 to 50 lowercase letters, digits, ``-`` or ``_``), or the
+            module path yields no slug at all.
+    """
+    if slug is None:
+        derived = monitor_slug(task.module_path)
+        if not derived:
+            raise ImproperlyConfiguredDbos(
+                f'No Sentry monitor slug can be derived from the module path {task.module_path!r}: '
+                'pass sentry_monitor_slug to @cron, or sentry_monitor_config=None to leave the task unmonitored.'
+            )
+        return derived
+
+    if not isinstance(slug, str) or not slug or len(slug) > _MAX_SLUG_LENGTH or set(slug) - _SLUG_ALLOWED:
+        raise ImproperlyConfiguredDbos(
+            f'Invalid sentry_monitor_slug {slug!r} for {task.module_path!r}: use 1 to {_MAX_SLUG_LENGTH} '
+            "lowercase letters, digits, '-' or '_'."
+        )
+    return slug
+
+
 def crontab_to_monitor_config(crontab: str) -> SentryMonitorConfig | None:
     """Build a Sentry monitor config for a crontab expression.
 
@@ -157,8 +190,8 @@ def _monitor_defaults() -> dict[str, int]:
 
 
 @contextlib.contextmanager
-def monitor_cron_execution(task: DBOSTask, monitor_config: SentryMonitorConfig | None) -> Iterator[None]:
-    """Report one scheduled execution of ``task`` as a Sentry cron check-in.
+def monitor_cron_execution(slug: str | None, monitor_config: SentryMonitorConfig | None) -> Iterator[None]:
+    """Report one scheduled execution of a cron task as a Sentry cron check-in.
 
     Decided at execution time: Sentry is looked up when the schedule fires,
     in the worker, so it does not matter when or in which process the SDK was
@@ -167,8 +200,8 @@ def monitor_cron_execution(task: DBOSTask, monitor_config: SentryMonitorConfig |
     ``task.enqueue()`` of the same task is not a cron execution.
 
     Args:
-        task: The task whose scheduled execution is reported; its module
-            path gives the monitor slug.
+        slug: The task's monitor slug (see ``resolve_monitor_slug``);
+            ``None`` sends nothing.
         monitor_config: The resolved monitor config (see
             ``resolve_monitor_config``); ``None`` sends nothing.
 
@@ -176,11 +209,11 @@ def monitor_cron_execution(task: DBOSTask, monitor_config: SentryMonitorConfig |
         Nothing: the execution runs in the ``with`` block, an exception
         raised there being reported as a failed check-in.
     """
-    if monitor_config is None or not is_sentry_enabled():
+    if slug is None or monitor_config is None or not is_sentry_enabled():
         yield
         return
 
     import sentry_sdk.crons
 
-    with sentry_sdk.crons.monitor(monitor_slug(task.module_path), monitor_config=monitor_config):
+    with sentry_sdk.crons.monitor(slug, monitor_config=monitor_config):
         yield
