@@ -1,0 +1,23 @@
+name: Verify lockfile
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions: {}
+
+jobs:
+  verify:
+    # Fails when .github/workflows/actions.lock is out of sync with the workflows (rerun
+    # `gh actions-lock` after changing a `uses:`), or when a locked commit no longer
+    # matches its action's repository (a tag moved upstream, a commit gone).
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/gh-actions-lock@verify/v0.5.1
