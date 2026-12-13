@@ -67,12 +67,12 @@ def cron(
     Args:
         crontab: Standard 5-field crontab expression (a 6-field form with
             leading seconds is also accepted).
-        sentry_monitor_config: Sentry cron monitor configuration. By default
-            it is derived from the crontab; pass ``None`` to disable
-            monitoring for this task, a dict to configure the monitor
-            manually (see ``sentry_sdk.crons.monitor``), or ``{}`` to send
-            check-ins without any configuration, for a monitor managed in
-            the Sentry UI.
+        sentry_monitor_config: Sentry cron monitor settings for this task
+            (see ``sentry_sdk.crons.monitor``), overriding key by key the
+            config derived from the crontab and
+            ``OPTIONS["SENTRY_MONITOR_DEFAULTS"]``; pass ``None`` to disable
+            monitoring for this task, or ``{}`` to send check-ins without
+            any configuration, for a monitor managed in the Sentry UI.
 
     Returns:
         A decorator registering the task, to stack on top of ``@task``.

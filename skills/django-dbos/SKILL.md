@@ -269,7 +269,19 @@ def cleanup_expired_sessions(): ...
   same workflow `.enqueue()` would).
 - Optional Sentry cron monitors: `uv add django-dbos[sentry]`, then
   check-ins are sent automatically per scheduled firing (not for ad-hoc
-  `.enqueue()` calls). Disable per task with `@cron(..., sentry_monitor_config=None)`.
+  `.enqueue()` calls). The monitor config is layered, key by key: schedule
+  and timezone derived from the crontab, then
+  `OPTIONS['SENTRY_MONITOR_DEFAULTS']` (`checkin_margin`, `max_runtime`,
+  `failure_issue_threshold`, `recovery_threshold`: positive integers), then
+  the task's `@cron(..., sentry_monitor_config={...})`, which only needs the
+  keys that differ (`{'checkin_margin': 60}`). Set a `checkin_margin` in the
+  defaults: without one, Sentry flags a check-in one minute late (a deploy at
+  firing time) as missed. `sentry_monitor_config=None` disables monitoring
+  for the task; `{}` sends no config, for a monitor managed in the Sentry UI.
+  The slug comes from the module path (`myapp.tasks.cleanup` →
+  `myapp-tasks-cleanup`): moving or renaming a cron task creates a new
+  monitor, so delete the old one in Sentry (on a one-monitor plan, the new
+  one is created disabled until then).
 
 ## Testing
 

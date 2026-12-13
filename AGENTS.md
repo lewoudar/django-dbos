@@ -73,6 +73,12 @@ or Settings › Pages — then every push to `main` deploys.
   commitizen through `changelog_template.md.j2` (config key
   `[tool.commitizen] template = ...`; regenerate with `cz changelog`, use
   `--incremental` to preserve manually edited sections).
+- The project is experimental (README: not for production) and stays on 0.x:
+  `major_version_zero = true`, so a `BREAKING CHANGE:` footer or `feat!:`
+  bumps the minor version like a `feat`, `fix` the patch. Going to 1.0.0 is a
+  deliberate decision (`cz bump --increment MAJOR` after removing the
+  setting), never a side effect of a commit message. Still mark breaking
+  changes as such: the CHANGELOG is where users learn about them.
 - Logging through structlog under the `django_dbos` logger.
 - CI workflows have their actions pinned by SHA (zizmor-checked); run
   `uv run prek run --all-files` before committing (ruff, commitizen, deptry,

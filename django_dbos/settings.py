@@ -50,6 +50,7 @@ KNOWN_SETTINGS = (
     'RUN_MIGRATIONS',
     'MIGRATE_WITH_DJANGO',
     'SCHEDULER_POLLING_INTERVAL_SEC',
+    'SENTRY_MONITOR_DEFAULTS',
     'ADMIN_ENABLED',
     'ADMIN_SITE',
 )
@@ -393,6 +394,48 @@ def resolve_scheduler_polling_interval() -> float | None:
     return float(value)
 
 
+# The Sentry monitor settings ``OPTIONS["SENTRY_MONITOR_DEFAULTS"]`` may set, all positive integers:
+# the schedule and timezone always come from the crontab.
+SENTRY_MONITOR_DEFAULT_KEYS = ('checkin_margin', 'max_runtime', 'failure_issue_threshold', 'recovery_threshold')
+
+
+def resolve_sentry_monitor_defaults() -> dict[str, int]:
+    """Settings of every Sentry monitor config, which a task's own config overrides.
+
+    ``OPTIONS["SENTRY_MONITOR_DEFAULTS"]`` maps any of
+    ``SENTRY_MONITOR_DEFAULT_KEYS`` to a positive integer (minutes for
+    ``checkin_margin`` and ``max_runtime``, consecutive check-ins for the
+    thresholds), such as ``{"checkin_margin": 5}``. They complete the config
+    derived from the crontab, and a task's ``sentry_monitor_config``
+    overrides them key by key; ``{}`` (a monitor managed in the Sentry UI)
+    receives none.
+
+    Returns:
+        The defaults, empty when the option is unset.
+
+    Raises:
+        ImproperlyConfiguredDbos: The option is not a mapping, has an unknown
+            key or a value that is not a positive integer.
+    """
+    where = options_path('SENTRY_MONITOR_DEFAULTS')
+    value = get_dbos_setting('SENTRY_MONITOR_DEFAULTS')
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise ImproperlyConfiguredDbos(f'{where} must be a mapping, got {type(value).__name__}.')
+
+    unknown = sorted(str(key) for key in set(value) - set(SENTRY_MONITOR_DEFAULT_KEYS))
+    if unknown:
+        raise ImproperlyConfiguredDbos(
+            f'{where}: unknown key(s) {", ".join(unknown)}. Valid keys: {", ".join(SENTRY_MONITOR_DEFAULT_KEYS)}.'
+        )
+    for key, setting in value.items():
+        # bool is an int: True would silently mean 1.
+        if isinstance(setting, bool) or not isinstance(setting, int) or setting < 1:
+            raise ImproperlyConfiguredDbos(f'{where}[{key!r}] must be a positive integer, got {setting!r}.')
+    return value
+
+
 _QUEUE_OPTIONS = tuple(name for name in QueueConfig.__dataclass_fields__ if name != 'name')
 
 
@@ -521,6 +564,7 @@ def resolve_settings() -> DbosSettings:
     _validate_options()
     for key in BOOLEAN_OPTIONS:
         get_bool_option(key)
+    resolve_sentry_monitor_defaults()  # only validated here: read when @cron derives a monitor config
     queues = resolve_queues()
     return DbosSettings(
         app_name=resolve_app_name(),
