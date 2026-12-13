@@ -5,8 +5,11 @@ from typing import ClassVar
 import pytest
 
 from django_dbos import sentry
+from django_dbos.exceptions import ImproperlyConfiguredDbos
 from django_dbos.sentry import crontab_to_monitor_config, monitor_slug
 from tests.helpers import MemoryTransport, make_dbos_task, set_dbos_options
+
+SLUG = 'tests-helpers-noop'
 
 
 class TestMonitorSlug:
@@ -30,6 +33,43 @@ class TestMonitorSlug:
         assert len(slug) == 50
         assert slug.endswith('send_weekly_digest_to_active_users')
         assert not slug.startswith('-')
+
+
+class TestResolveMonitorSlug:
+    def test_derived_from_the_module_path_by_default(self):
+        assert sentry.resolve_monitor_slug(make_dbos_task()) == 'tests-helpers-noop'
+
+    @pytest.mark.parametrize('slug', ['purge_old_tasks', 'a', 'x' * 50, 'nightly-export-2'])
+    def test_valid_slug_is_used(self, slug):
+        assert sentry.resolve_monitor_slug(make_dbos_task(), slug) == slug
+
+    @pytest.mark.parametrize(
+        'slug',
+        [
+            pytest.param('', id='empty'),
+            pytest.param('x' * 51, id='too-long'),
+            pytest.param('Purge', id='uppercase'),
+            pytest.param('purge old', id='space'),
+            pytest.param('purge.old', id='dot'),
+            pytest.param(42, id='not-a-string'),
+        ],
+    )
+    def test_invalid_slug_raises(self, slug):
+        with pytest.raises(ImproperlyConfiguredDbos) as excinfo:
+            sentry.resolve_monitor_slug(make_dbos_task(), slug)
+        assert str(excinfo.value) == (
+            f"Invalid sentry_monitor_slug {slug!r} for 'tests.helpers.noop': use 1 to 50 "
+            "lowercase letters, digits, '-' or '_'."
+        )
+
+    def test_module_path_without_slug_raises(self, mocker):
+        task = mocker.Mock(module_path='é.à')
+        with pytest.raises(ImproperlyConfiguredDbos) as excinfo:
+            sentry.resolve_monitor_slug(task)
+        assert str(excinfo.value) == (
+            "No Sentry monitor slug can be derived from the module path 'é.à': pass sentry_monitor_slug "
+            'to @cron, or sentry_monitor_config=None to leave the task unmonitored.'
+        )
 
 
 class TestCrontabToMonitorConfig:
@@ -140,14 +180,21 @@ class TestMonitorCronExecution:
     def test_noop_without_sentry(self, mocker):
         mocker.patch.object(sentry, 'is_sentry_enabled', return_value=False)
         monitor = mocker.patch('sentry_sdk.crons.monitor')
-        with sentry.monitor_cron_execution(make_dbos_task(), self.CONFIG):
+        with sentry.monitor_cron_execution(SLUG, self.CONFIG):
+            pass
+        monitor.assert_not_called()
+
+    def test_noop_without_slug(self, mocker):
+        mocker.patch.object(sentry, 'is_sentry_enabled', return_value=True)
+        monitor = mocker.patch('sentry_sdk.crons.monitor')
+        with sentry.monitor_cron_execution(None, self.CONFIG):
             pass
         monitor.assert_not_called()
 
     def test_noop_without_monitor_config(self, mocker):
         mocker.patch.object(sentry, 'is_sentry_enabled', return_value=True)
         monitor = mocker.patch('sentry_sdk.crons.monitor')
-        with sentry.monitor_cron_execution(make_dbos_task(), None):
+        with sentry.monitor_cron_execution(SLUG, None):
             pass
         monitor.assert_not_called()
 
@@ -157,7 +204,7 @@ class TestMonitorCronExecution:
         transport = MemoryTransport()
         sentry_sdk.init(transport=transport)
         try:
-            with sentry.monitor_cron_execution(make_dbos_task(), self.CONFIG):
+            with sentry.monitor_cron_execution(SLUG, self.CONFIG):
                 pass
             sentry_sdk.get_client().flush()
         finally:
@@ -177,13 +224,12 @@ class TestMonitorCronExecution:
         # Sentry initialized after the task module was imported still monitors.
         enabled = mocker.patch.object(sentry, 'is_sentry_enabled', return_value=False)
         monitor = mocker.patch('sentry_sdk.crons.monitor')
-        task = make_dbos_task()
-        with sentry.monitor_cron_execution(task, self.CONFIG):
+        with sentry.monitor_cron_execution(SLUG, self.CONFIG):
             pass
         monitor.assert_not_called()
 
         enabled.return_value = True
-        with sentry.monitor_cron_execution(task, self.CONFIG):
+        with sentry.monitor_cron_execution(SLUG, self.CONFIG):
             pass
         monitor.assert_called_once_with('tests-helpers-noop', monitor_config=self.CONFIG)
 

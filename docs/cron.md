@@ -80,14 +80,25 @@ Scheduled tasks are then monitored automatically: the monitor is upserted by
 Sentry on each check-in, so there is nothing to create in the UI. Its slug is
 derived from the task's module path (`myapp.tasks.cleanup` →
 `myapp-tasks-cleanup`; long paths are cut from the left to Sentry's 50
-characters, keeping the function name). Two tasks whose paths end with the
-same 50 characters therefore share a monitor, and a path made only of
-non-ASCII characters yields no usable slug: rename the task, or pass
-`sentry_monitor_config=None` to leave it unmonitored.
-Moving or renaming a cron task changes its slug, so its check-ins go to a
-new monitor while the old one, left without check-ins, reports them as
-missed: delete it in Sentry. Mind your plan's monitor quota too: Sentry
-creates a monitor over the quota disabled, and drops its check-ins.
+characters, keeping the function name). You can choose a slug using
+`sentry_monitor_slug` (1 to 50 lowercase letters, digits, `-` or `_`):
+
+```python
+@cron('0 0 * * *', sentry_monitor_slug='nightly-cleanup')
+@task
+def cleanup(): ...
+```
+
+A slug of your own **survives moving or renaming the task**. A derived one
+changes with the module path: the check-ins then go to a new monitor, while
+the old one, left without check-ins, reports them as missed. Delete it in
+Sentry, and mind your plan's monitor quota: Sentry creates a monitor over the
+quota disabled, and drops its check-ins.
+
+Two monitored cron tasks cannot share a slug, which would mix their
+check-ins on one monitor: `@cron` raises `ImproperlyConfiguredDbos` at import
+time, as it does for an invalid slug or for a module path made only of
+non-ASCII characters, from which no slug can be derived.
 
 Check-ins are sent by the worker around each *scheduled* firing, and whether
 Sentry is active is looked up at that moment — initializing the SDK after

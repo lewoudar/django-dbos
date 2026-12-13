@@ -279,9 +279,12 @@ def cleanup_expired_sessions(): ...
   firing time) as missed. `sentry_monitor_config=None` disables monitoring
   for the task; `{}` sends no config, for a monitor managed in the Sentry UI.
   The slug comes from the module path (`myapp.tasks.cleanup` →
-  `myapp-tasks-cleanup`): moving or renaming a cron task creates a new
-  monitor, so delete the old one in Sentry (on a one-monitor plan, the new
-  one is created disabled until then).
+  `myapp-tasks-cleanup`) unless `@cron(..., sentry_monitor_slug='...')`
+  sets one (1-50 of `a-z0-9-_`); two monitored cron tasks with one slug
+  raise `ImproperlyConfiguredDbos` at import. Moving or renaming a task with
+  a derived slug creates a new monitor, so delete the old one in Sentry (on
+  a one-monitor plan, the new one is created disabled until then); give a
+  slug of your own to keep the monitor.
 
 ## Testing
 

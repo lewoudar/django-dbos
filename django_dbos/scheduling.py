@@ -28,7 +28,7 @@ from dbos import DBOS, SetWorkflowTimeout
 
 from .exceptions import ImproperlyConfiguredDbos
 from .logging import logger
-from .sentry import UNSET, SentryMonitorConfig, monitor_cron_execution, resolve_monitor_config
+from .sentry import UNSET, SentryMonitorConfig, monitor_cron_execution, resolve_monitor_config, resolve_monitor_slug
 from .settings import resolve_cron_timezone
 from .tasks import DBOSTask
 from .tasks_registry import registered_workflow, remember_workflow, task_workflow
@@ -42,6 +42,8 @@ class CronRegistration:
     crontab: str
     # Resolved Sentry monitor configuration (None: not monitored).
     monitor_config: SentryMonitorConfig | None
+    # Sentry monitor slug (None: not monitored).
+    monitor_slug: str | None = None
 
 
 _registry: dict[str, CronRegistration] = {}
@@ -61,6 +63,7 @@ def cron(
     crontab: str,
     *,
     sentry_monitor_config: SentryMonitorConfig | None = UNSET,
+    sentry_monitor_slug: str | None = None,
 ) -> Any:
     """Schedule a Django task on a crontab.
 
@@ -73,29 +76,52 @@ def cron(
             ``OPTIONS["SENTRY_MONITOR_DEFAULTS"]``; pass ``None`` to disable
             monitoring for this task, or ``{}`` to send check-ins without
             any configuration, for a monitor managed in the Sentry UI.
+        sentry_monitor_slug: The Sentry monitor slug, 1 to 50 lowercase
+            letters, digits, ``-`` or ``_``. By default it is derived from
+            the task's module path (``myapp.tasks.cleanup`` →
+            ``myapp-tasks-cleanup``).
 
     Returns:
         A decorator registering the task, to stack on top of ``@task``.
 
     Raises:
-        ImproperlyConfiguredDbos: The crontab is invalid, or the task requires
-            arguments (cron tasks run without any).
+        ImproperlyConfiguredDbos: The crontab is invalid, the task requires
+            arguments (cron tasks run without any), the monitor slug is
+            invalid or already taken by another cron task, or a slug is given
+            to a task whose monitoring is disabled.
     """
+    if sentry_monitor_config is None and sentry_monitor_slug is not None:
+        raise ImproperlyConfiguredDbos(
+            'sentry_monitor_slug has no effect with sentry_monitor_config=None (the task is not monitored).'
+        )
     normalized = normalize_crontab(crontab)
     if not croniter.is_valid(normalized, second_at_beginning=True):
         raise ImproperlyConfiguredDbos(f'Invalid crontab {crontab!r}.')
 
     def wrapper(task: DBOSTask) -> DBOSTask:
         _validate_cron_task(task)
+        monitor_config = resolve_monitor_config(task, crontab, sentry_monitor_config)
+        slug = None
+        if monitor_config is not None:
+            slug = resolve_monitor_slug(task, sentry_monitor_slug)
+            _check_slug_is_free(task, slug)
         _registry[task.module_path] = CronRegistration(
-            task=task,
-            crontab=normalized,
-            monitor_config=resolve_monitor_config(task, crontab, sentry_monitor_config),
+            task=task, crontab=normalized, monitor_config=monitor_config, monitor_slug=slug
         )
         logger.debug('registered cron task', task_name=task.name, crontab=normalized)
         return task
 
     return wrapper
+
+
+def _check_slug_is_free(task: DBOSTask, slug: str) -> None:
+    """Two cron tasks checking in with one slug would mix their check-ins on one monitor."""
+    for registration in _registry.values():
+        if registration.task.module_path != task.module_path and registration.monitor_slug == slug:
+            raise ImproperlyConfiguredDbos(
+                f'Cron tasks {registration.task.module_path!r} and {task.module_path!r} would check in with the same '
+                f'Sentry monitor slug {slug!r}: give one of them another sentry_monitor_slug.'
+            )
 
 
 def _validate_cron_task(task: DBOSTask) -> None:
@@ -133,7 +159,7 @@ def register_cron_workflows() -> None:
     the firing — and can only execute it if the workflow is registered here.
     """
     for registration in _registry.values():
-        _register_scheduled_workflow(registration.task, registration.monitor_config)
+        _register_scheduled_workflow(registration.task, registration.monitor_config, registration.monitor_slug)
 
 
 def register_cron_schedules() -> None:
@@ -148,7 +174,9 @@ def register_cron_schedules() -> None:
     cron_timezone = resolve_cron_timezone()
     for registration in _registry.values():
         name = schedule_name_for_task(registration.task)
-        scheduled_workflow = _register_scheduled_workflow(registration.task, registration.monitor_config)
+        scheduled_workflow = _register_scheduled_workflow(
+            registration.task, registration.monitor_config, registration.monitor_slug
+        )
         wanted = {
             'schedule': registration.crontab,
             'cron_timezone': cron_timezone,
@@ -179,7 +207,9 @@ def _delete_orphan_schedules() -> None:
         logger.info('deleted orphan cron schedule', schedule_name=name, crontab=schedule.get('schedule'))
 
 
-def _register_scheduled_workflow(task: DBOSTask, monitor_config: SentryMonitorConfig | None = None) -> Any:
+def _register_scheduled_workflow(
+    task: DBOSTask, monitor_config: SentryMonitorConfig | None = None, monitor_slug: str | None = None
+) -> Any:
     """Register the parent workflow fired by the task's schedule (idempotent).
 
     DBOS calls a scheduled workflow with ``(scheduled_time, context)``, while
@@ -206,14 +236,14 @@ def _register_scheduled_workflow(task: DBOSTask, monitor_config: SentryMonitorCo
 
         @DBOS.workflow(name=name)
         async def scheduled_workflow(scheduled_time: datetime, context: Any) -> Any:
-            with monitor_cron_execution(task, monitor_config), SetWorkflowTimeout(timeout):
+            with monitor_cron_execution(monitor_slug, monitor_config), SetWorkflowTimeout(timeout):
                 return await child()
 
     else:
 
         @DBOS.workflow(name=name)
         def scheduled_workflow(scheduled_time: datetime, context: Any) -> Any:
-            with monitor_cron_execution(task, monitor_config), SetWorkflowTimeout(timeout):
+            with monitor_cron_execution(monitor_slug, monitor_config), SetWorkflowTimeout(timeout):
                 return child()
 
     return remember_workflow(name, scheduled_workflow)
