@@ -16,15 +16,17 @@ updates:
         patterns: ["*"]
 
   # Python dependencies. django-dbos is a library: uv.lock only pins what CI and
-  # contributors test with, users resolve from pyproject.toml. "widen" updates
-  # uv.lock alone when a release fits the constraints, and raises only the upper
-  # bound when it does not (dbos 4.0: ">=3.0,<4" -> ">=3.0,<5"), never the lower
-  # one; the lowest-versions CI job keeps those honest.
+  # contributors test with, users resolve from pyproject.toml. "increase-if-necessary"
+  # updates uv.lock alone when a release fits the constraints. A release beyond an
+  # upper bound (dbos 4.0 with ">=3.0,<4") gets a pull request changing
+  # pyproject.toml, which may raise the lower bound too: put it back before merging
+  # (">=3.0,<5"), the lowest-versions CI job then checks it still holds. ("widen",
+  # which would leave it alone, is not accepted for uv.)
   - package-ecosystem: uv
     directory: /
     schedule:
       interval: weekly
-    versioning-strategy: widen
+    versioning-strategy: increase-if-necessary
     cooldown:
       default-days: 7
     groups:
