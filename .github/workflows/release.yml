@@ -48,5 +48,5 @@ jobs:
           enable-cache: false
       # PEP 740 attestations (dist/*.publish.attestation), signed with this job's OIDC
       # identity: PyPI then shows where each file was built. uv publish only uploads them.
-      - uses: astral-sh/attest-action@v0.0.7
+      - uses: astral-sh/attest-action@v0.0.8
       - run: uv publish --trusted-publishing always
